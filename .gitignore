@@ -1,0 +1,12 @@
+/web/node_modules/
+/web/dist/
+/unbound-dns-manager
+/compose.yml
+/encryption_key
+.env
+*.db
+*.db-*
+*.log
+.DS_Store
+.idea/
+.vscode/

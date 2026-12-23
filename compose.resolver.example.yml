@@ -1,0 +1,78 @@
+# Application with the bundled resolver. A firewall can be connected as well.
+name: unbound-dns-manager
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  unbound-dns-manager:
+    container_name: unbound-dns-manager
+    image: unbound-dns-manager:local
+    build:
+      context: .
+      pull: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m"]
+    environment:
+      TZ: Etc/UTC
+      ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
+      RESOLVER_DIR: /resolver
+      RESOLVER_HOST: unbound-dns-resolver
+      # Address of your reverse proxy, as the container sees it
+      # TRUSTED_PROXIES: 192.0.2.254
+    ports:
+      - "127.0.0.1:8080:8080/tcp"
+    secrets: [encryption_key]
+    volumes:
+      - data:/data
+      - resolver_config:/resolver
+    networks: [dns]
+    logging: *logging
+
+  unbound-dns-resolver:
+    container_name: unbound-dns-resolver
+    image: unbound-dns-manager:local
+    pull_policy: never
+    command: ["resolver"]
+    restart: unless-stopped
+    depends_on: [unbound-dns-manager]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m"]
+    environment:
+      TZ: Etc/UTC
+      RESOLVER_DIR: /resolver
+    ports:
+      # Replace 127.0.0.1 with the address of the host that your clients use
+      - "127.0.0.1:53:53/tcp"
+      - "127.0.0.1:53:53/udp"
+    volumes:
+      - resolver_config:/resolver
+      - resolver_state:/var/lib/unbound
+    healthcheck:
+      test: ["CMD", "unbound-dns-manager", "healthcheck", "resolver"]
+      interval: 30s
+      timeout: 6s
+      start_period: 30s
+      retries: 3
+    networks: [dns]
+    logging: *logging
+
+secrets:
+  encryption_key:
+    file: ./encryption_key
+
+volumes:
+  data:
+  resolver_config:
+  resolver_state:
+
+networks:
+  dns:

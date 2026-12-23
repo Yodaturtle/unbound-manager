@@ -1,0 +1,15 @@
+*
+!Dockerfile
+!VERSION
+!version.go
+!go.mod
+!go.sum
+!cmd
+!internal
+!locales
+!web
+web/dist
+web/node_modules
+web/tests
+**/*_test.go
+**/.DS_Store
