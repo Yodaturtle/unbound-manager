@@ -42,7 +42,7 @@ func startFirewall(t *testing.T, tlsServer bool) *firewall {
 	}
 	t.Cleanup(srv.Close)
 	f.url = srv.URL
-	f.b = opnsense.New(db, st, &trust.Store{DB: db}, testLog(t), netguard.Policy{AllowPrivate: true, AllowLoopback: true}, "test")
+	f.b = opnsense.New(db, st, &trust.Store{DB: db}, testLog(t), netguard.Policy{AllowLoopback: true}, "test")
 	if err := st.Set(t.Context(), map[string]string{settings.OPNsenseURL: srv.URL, settings.OPNsenseKey: firewallsim.Key, settings.OPNsenseSecret: firewallsim.Secret}); err != nil {
 		t.Fatal(err)
 	}

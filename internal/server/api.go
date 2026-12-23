@@ -511,7 +511,7 @@ func (s *Server) settingsRoutes(get, post, put registrar) {
 		}
 		return map[string]any{"active": st.Get(settings.ActiveBackend), "certificates": certs,
 			"opnsense": map[string]any{"url": st.Get(settings.OPNsenseURL), "urlEnv": st.FromEnv(settings.OPNsenseURL), "keyStored": st.Get(settings.OPNsenseKey) != "", "keyEnv": st.FromEnv(settings.OPNsenseKey),
-				"secretStored": st.Get(settings.OPNsenseSecret) != "", "secretEnv": st.FromEnv(settings.OPNsenseSecret), "timeout": st.Int(settings.OPNsenseTimeout), "configured": s.Core.OPNsense.Configured(), "check": check(settings.OPNsenseCheck)},
+				"secretStored": st.Get(settings.OPNsenseSecret) != "", "secretEnv": st.FromEnv(settings.OPNsenseSecret), "timeout": st.Int(settings.OPNsenseTimeout), "private": s.Core.OPNsense.PrivateAllowed(), "configured": s.Core.OPNsense.Configured(), "check": check(settings.OPNsenseCheck)},
 			"resolver": map[string]any{"available": s.Core.Resolver.Available(), "state": s.Core.Resolver.State(), "check": check(settings.ResolverCheck)}}, nil
 	})
 	put("/settings/connection", admin, func(_ http.ResponseWriter, r *http.Request) (any, error) {
@@ -520,6 +520,7 @@ func (s *Server) settingsRoutes(get, post, put registrar) {
 			Key     string `json:"key"`
 			Secret  string `json:"secret"`
 			Timeout int    `json:"timeout"`
+			Private bool   `json:"private"`
 		}](r)
 		if err != nil {
 			return nil, err
@@ -532,7 +533,7 @@ func (s *Server) settingsRoutes(get, post, put registrar) {
 		if in.Timeout < 5 || in.Timeout > 60 {
 			return nil, apperr.Bad("invalid_number").With("min", 5).With("max", 60).On("timeout")
 		}
-		values := map[string]string{settings.OPNsenseURL: in.URL, settings.OPNsenseTimeout: strconv.Itoa(in.Timeout), settings.OPNsenseCheck: ""}
+		values := map[string]string{settings.OPNsenseURL: in.URL, settings.OPNsenseTimeout: strconv.Itoa(in.Timeout), settings.OPNsensePrivate: strconv.FormatBool(in.Private), settings.OPNsenseCheck: ""}
 		if in.Key != "" {
 			values[settings.OPNsenseKey] = strings.TrimSpace(in.Key)
 		}
@@ -563,7 +564,7 @@ func (s *Server) settingsRoutes(get, post, put registrar) {
 		}
 		s.Core.OPNsense.Reset()
 		s.Core.OPNsense.Wake()
-		return nil, s.Core.DB.Audit(r.Context(), s.actor(r), store.AreaSettings, "settings.connection", in.URL, true, map[string]any{"keyReplaced": in.Key != "", "secretReplaced": in.Secret != "", "timeout": in.Timeout})
+		return nil, s.Core.DB.Audit(r.Context(), s.actor(r), store.AreaSettings, "settings.connection", in.URL, true, map[string]any{"keyReplaced": in.Key != "", "secretReplaced": in.Secret != "", "timeout": in.Timeout, "private": in.Private})
 	})
 	post("/backend/check", admin, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		in, err := decode[core.Activation](r)
@@ -580,7 +581,13 @@ func (s *Server) settingsRoutes(get, post, put registrar) {
 		return s.Core.Activate(r.Context(), s.actor(r), in)
 	})
 
-	policy := netguard.Policy{AllowPrivate: true}
+	// Certificates are read from permitted targets only.
+	policy := func() netguard.Policy {
+		if s.Core.OPNsense.PrivateAllowed() {
+			return netguard.Policy{}.WithHost(st.Get(settings.OPNsenseURL))
+		}
+		return netguard.Policy{}
+	}
 	post("/certificates/fetch", admin, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		in, err := decode[struct {
 			URL string `json:"url"`
@@ -588,7 +595,7 @@ func (s *Server) settingsRoutes(get, post, put registrar) {
 		if err != nil {
 			return nil, err
 		}
-		_, c, err := s.Trust.Fetch(r.Context(), in.URL, policy)
+		_, c, err := s.Trust.Fetch(r.Context(), in.URL, policy())
 		return c, err
 	})
 	post("/certificates/confirm", admin, func(_ http.ResponseWriter, r *http.Request) (any, error) {
@@ -599,7 +606,7 @@ func (s *Server) settingsRoutes(get, post, put registrar) {
 		if err != nil {
 			return nil, err
 		}
-		cert, c, err := s.Trust.Fetch(r.Context(), in.URL, policy)
+		cert, c, err := s.Trust.Fetch(r.Context(), in.URL, policy())
 		if err != nil {
 			return nil, err
 		}

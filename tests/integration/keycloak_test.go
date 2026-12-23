@@ -57,7 +57,7 @@ func startApp(t *testing.T, proxies string) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	local := netguard.Policy{AllowPrivate: true, AllowLoopback: true}
+	local := netguard.Policy{AllowLoopback: true}
 	tr := &trust.Store{DB: db}
 	a := &app{st: st, log: dir + "/auth.log"}
 	a.core = &core.Service{DB: db, Settings: st, Log: testLog(t), OPNsense: opnsense.New(db, st, tr, testLog(t), local, "test"), Resolver: resolver.New(db, st, config.Resolver{}, dir, "test", testLog(t))}

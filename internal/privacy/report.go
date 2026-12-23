@@ -265,12 +265,12 @@ func (b *builder) categories() []Category {
 	list := []Category{
 		{ID: "dns_entries", Type: "content", State: "active", Persons: b.list("person", "device_users"),
 			Fields: b.fields("host_name:identifier", "ip_address:identifier", "alias", "zone", "record_value:free_text", "description:free_text", "template_name:free_text", "networks:identifier"),
-			Origin: b.terms("admin", "external:firewall", "import:previous_version"), Storage: b.terms("database", "files:resolver_config"),
+			Origin: b.terms("admin", "external:firewall"), Storage: b.terms("database", "files:resolver_config"),
 			Retention: b.kept("with_object", "entry"), Deletion: Term{Term: "manual", Text: b.t("deletion.entry")},
 			Access: b.list("access", "viewer", "editor", "admin", "operator"), Transfer: firewall("dns_entries", "manage_firewall")},
 		{ID: "user_accounts", Type: "accounts", State: "active", Persons: b.list("person", "users"),
 			Fields: b.fields("username:identifier", "display_name", "email", "password_hash", "role", "language", "created", "last_login", "provider_subject:identifier", "provider_link", "access_state"),
-			Origin: b.terms("self:setup", "admin", "identity_provider", "import:previous_version"), Storage: b.terms("database"),
+			Origin: b.terms("self:setup", "admin", "identity_provider"), Storage: b.terms("database"),
 			Retention: accountsKept, Deletion: accountsDeleted, Access: b.list("access", "own", "admin", "operator"), Transfer: provider("login_request", "login")},
 	}
 	if st.Provider != "" {

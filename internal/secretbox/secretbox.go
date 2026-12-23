@@ -99,9 +99,6 @@ func (b *Box) Unseal(value string) (string, error) {
 	if value == "" {
 		return "", nil
 	}
-	if legacy, ok := strings.CutPrefix(value, "v1:"); ok {
-		return b.unsealV1(legacy)
-	}
 	body, ok := strings.CutPrefix(value, prefix)
 	if !ok {
 		return "", errors.New("unknown secret format")
@@ -111,30 +108,6 @@ func (b *Box) Unseal(value string) (string, error) {
 		return "", errors.New("secret is damaged")
 	}
 	plain, err := b.aead.Open(nil, raw[:b.aead.NonceSize()], raw[b.aead.NonceSize():], nil)
-	if err != nil {
-		return "", errors.New("secret cannot be decrypted with the current key")
-	}
-	return string(plain), nil
-}
-
-// unsealV1 reads the iv:tag:ciphertext layout of releases before 0.5.
-func (b *Box) unsealV1(body string) (string, error) {
-	parts := strings.Split(body, ":")
-	if len(parts) != 3 {
-		return "", errors.New("secret is damaged")
-	}
-	var fields [3][]byte
-	for i, p := range parts {
-		raw, err := base64.RawURLEncoding.DecodeString(p)
-		if err != nil {
-			return "", errors.New("secret is damaged")
-		}
-		fields[i] = raw
-	}
-	if len(fields[0]) != b.aead.NonceSize() {
-		return "", errors.New("secret is damaged")
-	}
-	plain, err := b.aead.Open(nil, fields[0], append(fields[2], fields[1]...), nil)
 	if err != nil {
 		return "", errors.New("secret cannot be decrypted with the current key")
 	}

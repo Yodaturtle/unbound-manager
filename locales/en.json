@@ -632,6 +632,7 @@
   "connection": {
     "backend": "DNS service",
     "url": "Address of the firewall",
+    "private": "Allow internal address",
     "key": "API key",
     "secret": "API secret",
     "timeout": "Timeout",
@@ -962,9 +963,6 @@
       "link": "User linked",
       "password": "Password changed"
     },
-    "legacy": {
-      "import": "Previous version imported"
-    },
     "login": {
       "success": "Successful",
       "failed": "Refused"
@@ -1056,7 +1054,8 @@
     "resolver_error": "Error of the own resolver: {message}",
     "dns_no_answer": "No answer from {server}",
     "dns_unexpected": "Unexpected answer: {rcode}",
-    "target_blocked": "Sources in the local network are not permitted.",
+    "target_blocked": "This address is not permitted.",
+    "target_private": "The address is in the internal network and not permitted.",
     "list_unreachable": "The list is not reachable.",
     "list_status": "The server of the list reports an error.",
     "list_too_large": "The list is too large.",
@@ -1255,7 +1254,6 @@
     },
     "text": {
       "firewall": "Connected firewall",
-      "previous_version": "Data of a previous version",
       "setup": "First setup",
       "login_input": "Input at login",
       "devices": "Devices in the network",

@@ -64,7 +64,7 @@ func (s *Service) api(ctx context.Context, p *Provider) (*apiClient, error) {
 	if err != nil {
 		return nil, apperr.Forbidden("directory_denied").Wrap(redact(err))
 	}
-	client, err := s.httpClient(ctx)
+	client, err := s.httpClient(ctx, p)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func (a *apiClient) get(ctx context.Context, target string, out any) error {
 	req.Header.Set("Accept", "application/json")
 	res, err := a.http.Do(req)
 	if err != nil {
-		return apperr.Unavailable("provider_unreachable").Wrap(err)
+		return unreachable(err)
 	}
 	defer func() { _ = res.Body.Close() }()
 	switch {

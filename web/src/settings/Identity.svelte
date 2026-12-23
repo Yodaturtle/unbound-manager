@@ -37,7 +37,7 @@
   let selected = $state<string[]>([]);
   let dialog = $state<"" | "mapping" | "provision" | "orphans">("");
   let editing = $state<Mapping | null>(null);
-  const fields = ["profile", "displayName", "serverUrl", "realm", "tenant", "issuerUrl", "clientId", "secretExpires", "redirect", "logoutAlso", "autoCreate", "linkByEmail", "deleteOrphans", "orphanDays", "directory", "autoSync", "syncMinutes", "scopes", "claimGroups", "claimUsername", "claimName", "claimEmail", "skewSeconds"] as const;
+  const fields = ["profile", "displayName", "serverUrl", "realm", "tenant", "issuerUrl", "private", "clientId", "secretExpires", "redirect", "logoutAlso", "autoCreate", "linkByEmail", "deleteOrphans", "orphanDays", "directory", "autoSync", "syncMinutes", "scopes", "claimGroups", "claimUsername", "claimName", "claimEmail", "skewSeconds"] as const;
   const form = new Form(["serverUrl", "issuerUrl", "tenant", "secretExpires", "maxSessionHours", "clientId"]);
 
   function take(next: IdentityView) {
@@ -135,6 +135,7 @@
           <Field label={t("identity.client_id")}>{#snippet children(id)}<input {id} class="input" bind:value={p!.clientId} autocomplete="off" spellcheck="false" />{/snippet}</Field>
           <Field label={t("identity.client_secret")}>{#snippet children(id)}<Secret {id} bind:value={secret} stored={v!.provider.secretStored} env={v!.provider.secretEnv} />{/snippet}</Field>
         </div>
+        {#if p.profile !== "entra"}<Check label={t("connection.private")} bind:checked={p.private} />{/if}
         <Check label={t("identity.secret_expires")} bind:checked={expires} onchange={(on) => { if (!on) p!.secretExpires = ""; }} />
         {#if expires}<Field label={t("identity.expiry_date")} error={form.errors.secretExpires}>{#snippet children(id)}<input {id} class="input short" type="date" bind:value={p!.secretExpires} />{/snippet}</Field>{/if}
       </section>

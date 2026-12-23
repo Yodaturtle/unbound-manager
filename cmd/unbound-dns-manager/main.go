@@ -1,5 +1,5 @@
-// Command unbound-dns-manager runs the web application, the resolver process
-// or a health check.
+// Command unbound-dns-manager runs the web application, the resolver process,
+// a health check or a password reset.
 package main
 
 import (
@@ -21,7 +21,6 @@ import (
 	"unbound-dns-manager/internal/core"
 	"unbound-dns-manager/internal/dnsquery"
 	"unbound-dns-manager/internal/i18n"
-	"unbound-dns-manager/internal/legacy"
 	"unbound-dns-manager/internal/logbuf"
 	"unbound-dns-manager/internal/netguard"
 	"unbound-dns-manager/internal/opnsense"
@@ -48,10 +47,16 @@ func main() {
 		err = runResolver(ctx)
 	case "healthcheck":
 		err = healthcheck(ctx, len(os.Args) > 2 && os.Args[2] == "resolver")
+	case "reset-password":
+		username := ""
+		if len(os.Args) > 2 {
+			username = os.Args[2]
+		}
+		err = resetPassword(ctx, username)
 	case "version":
 		fmt.Println(product.Version)
 	default:
-		err = fmt.Errorf("unknown command %q (serve, resolver, healthcheck, version)", command)
+		err = fmt.Errorf("unknown command %q (serve, resolver, healthcheck, reset-password, version)", command)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -107,6 +112,28 @@ func healthcheck(ctx context.Context, dns bool) error {
 	return nil
 }
 
+func resetPassword(ctx context.Context, username string) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(cfg.DataDir, "application.db")
+	if _, err := os.Stat(path); err != nil {
+		return err
+	}
+	db, err := store.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	u, password, err := (&auth.Service{DB: db}).ResetPassword(ctx, username)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("username: %s\npassword: %s\n", u.Username, password)
+	return nil
+}
+
 func serve(ctx context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -136,17 +163,9 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	certificates := &trust.Store{DB: db}
-	dir := cfg.LegacyDataDir
-	if dir == "" {
-		dir = cfg.DataDir
-	}
-	if err := legacy.Import(ctx, dir, db, st, box, certificates, log); err != nil {
-		return fmt.Errorf("import of the previous version: %w", err)
-	}
-	local := netguard.Policy{AllowPrivate: true}
 	res := resolver.New(db, st, cfg.Resolver, cfg.DataDir, product.Version, log)
-	svc := &core.Service{DB: db, Settings: st, Log: log, OPNsense: opnsense.New(db, st, certificates, log, local, product.Version), Resolver: res}
-	accounts := &auth.Service{DB: db, Settings: st, Box: box, Trust: certificates, Log: log.With("component", "auth"), LogFile: &auth.LogFile{Path: cfg.AuthLogFile, Log: log}, Policy: local}
+	svc := &core.Service{DB: db, Settings: st, Log: log, OPNsense: opnsense.New(db, st, certificates, log, netguard.Policy{}, product.Version), Resolver: res}
+	accounts := &auth.Service{DB: db, Settings: st, Box: box, Trust: certificates, Log: log.With("component", "auth"), LogFile: &auth.LogFile{Path: cfg.AuthLogFile, Log: log}}
 	accounts.Init()
 	if open, err := accounts.SetupRequired(ctx); err != nil {
 		return err

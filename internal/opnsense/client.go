@@ -97,6 +97,8 @@ func connectionError(err error) error {
 	switch {
 	case errors.As(err, &unknown), errors.As(err, &host), errors.As(err, &invalid):
 		return apperr.Unavailable("opnsense_certificate").Wrap(err)
+	case errors.Is(err, netguard.ErrPrivate):
+		return apperr.Unavailable("target_private").Wrap(err)
 	case errors.Is(err, netguard.ErrBlocked):
 		return apperr.Unavailable("target_blocked").Wrap(err)
 	}

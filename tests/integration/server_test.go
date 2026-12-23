@@ -1,22 +1,16 @@
 package integration
 
 import (
-	"database/sql"
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"unbound-dns-manager/internal/apperr"
 	"unbound-dns-manager/internal/auth"
-	"unbound-dns-manager/internal/legacy"
 	"unbound-dns-manager/internal/privacy"
-	"unbound-dns-manager/internal/secretbox"
-	"unbound-dns-manager/internal/settings"
-	"unbound-dns-manager/internal/trust"
 )
 
 type failure struct {
@@ -221,61 +215,24 @@ func TestPrivacyReport(t *testing.T) {
 	}
 }
 
-func TestLegacyImport(t *testing.T) {
-	const key = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
-	t.Setenv("ENCRYPTION_KEY", key)
-	db, st, dir := newStore(t)
-	old, err := sql.Open("sqlite", filepath.Join(dir, "unbound-manager.db"))
-	if err != nil {
-		t.Fatal(err)
+func TestPasswordReset(t *testing.T) {
+	a := startApp(t, "")
+	admin := newBrowser(t, a.url)
+	admin.must("POST", "/setup", obj{"username": "root", "password": "correct horse battery"}, nil)
+	admin.must("POST", "/users", obj{"id": 0, "username": "editor", "displayName": "", "email": "", "role": "editor", "emergency": false, "disabled": false, "password": "another password 1"}, nil)
+	if _, _, err := a.auth.ResetPassword(t.Context(), "nobody"); err == nil {
+		t.Error("unknown account was accepted")
 	}
-	for _, q := range []string{
-		`CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, display_name TEXT, password_hash TEXT, created_at TEXT, updated_at TEXT, last_login_at TEXT)`,
-		`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, encrypted INTEGER, updated_at TEXT)`,
-		`CREATE TABLE ip_templates (id INTEGER PRIMARY KEY, name TEXT, address TEXT, family INTEGER, created_at TEXT)`,
-		`CREATE TABLE trusted_certificates (id INTEGER PRIMARY KEY, pem TEXT)`,
-		// The password is "previous password".
-		`INSERT INTO users VALUES (1, 'admin', 'Admin', 'scrypt$16384$8$1$AAECAwQFBgcICQoLDA0ODw$HASH', '2026-01-01T00:00:00.000Z', '', NULL)`,
-		`INSERT INTO settings VALUES ('opnsense.base_url', 'https://firewall.example.com', 0, ''), ('opnsense.api_key', 'SEALED', 1, ''), ('records.default_ttl', '600', 0, ''), ('instance.name', 'Home', 0, '')`,
-		`INSERT INTO ip_templates VALUES (1, 'NAS', '192.0.2.10', 4, ''), (2, 'NAS v6', '2001:db8::10', 6, '')`,
-	} {
-		q = strings.ReplaceAll(strings.ReplaceAll(q, "HASH", legacyHash), "SEALED", legacySecret)
-		if _, err := old.Exec(q); err != nil {
-			t.Fatal(err)
-		}
+	u, password, err := a.auth.ResetPassword(t.Context(), "")
+	if err != nil || u.Username != "root" || len(password) < 20 {
+		t.Fatalf("reset: %+v %v", u, err)
 	}
-	_ = old.Close()
-	box, err := secretbox.Open(dir)
-	if err != nil {
-		t.Fatal(err)
+	if admin.user() != nil {
+		t.Error("the session survived the reset")
 	}
-	tr := &trust.Store{DB: db}
-	for range 2 { // a second start must not import again
-		if err := legacy.Import(t.Context(), dir, db, st, box, tr, testLog(t)); err != nil {
-			t.Fatal(err)
-		}
+	if s := newBrowser(t, a.url).call("POST", "/login", obj{"username": "root", "password": "correct horse battery"}, nil); s != http.StatusUnauthorized {
+		t.Errorf("old password: %d", s)
 	}
-	if st.Get(settings.OPNsenseURL) != "https://firewall.example.com" || st.Get(settings.OPNsenseKey) != "previous key" || st.Get(settings.DefaultTTL) != "600" || st.Get(settings.InstanceName) != "Home" || st.Get(settings.ActiveBackend) != "opnsense" {
-		t.Errorf("settings are incomplete: %s %s", st.Get(settings.OPNsenseURL), st.Get(settings.OPNsenseKey))
-	}
-	if l, _ := db.Templates(t.Context()); len(l) != 2 || l[1].IPv6 != "2001:db8::10" {
-		t.Errorf("templates: %+v", l)
-	}
-	s := &auth.Service{DB: db, Settings: st, Box: box, Trust: tr, Log: testLog(t)}
-	s.Init()
-	for range 2 { // the hash is replaced by the first login
-		if u, err := s.Login(t.Context(), "admin", "previous password", "192.0.2.1"); err != nil || !u.Emergency || u.Role != "admin" {
-			t.Fatalf("login: %+v %v", u, err)
-		}
-	}
-	var hash string
-	_ = db.QueryRow(`SELECT password_hash FROM users`).Scan(&hash)
-	if !strings.HasPrefix(hash, "$argon2id$") {
-		t.Errorf("hash was not replaced: %s", hash)
-	}
+	newBrowser(t, a.url).must("POST", "/login", obj{"username": "root", "password": password}, nil)
+	newBrowser(t, a.url).must("POST", "/login", obj{"username": "editor", "password": "another password 1"}, nil)
 }
-
-const (
-	legacyHash   = "GtTWAYsBLr1P-nA0aYSf52OprumFwP16Vw4xsa62tl2RWO0ELujCKzS38It8Poe-xrcVo7t6W1Euog7Nb55Jtg"
-	legacySecret = "v1:0RZ11oId5-JYFsi4:5_C5X62b2il1wgonQnOjHw:QnbZ4zpIjO7tJy3-"
-)

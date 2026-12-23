@@ -61,7 +61,7 @@ To build the image yourself, clone the repository, enable `build: .` in `compose
 ## First steps
 
 1. Open the application and create the administrator account. Until then, anyone who reaches the address can do this, so finish this step before you make the application available.
-2. Under *Settings → Connection*, check and activate the own resolver or the firewall. Saving a connection does not activate it.
+2. Under *Settings → Connection*, check and activate the own resolver or the firewall. Saving a connection does not activate it. If the firewall has an address in the internal network, tick *Allow internal address*.
 3. If the firewall uses a certificate of its own, compare the shown fingerprint and confirm it. Certificate checks cannot be switched off.
 4. Enter the address of the host as DNS server in your DHCP settings.
 
@@ -80,7 +80,7 @@ Everything else is set in the interface. These variables belong to the environme
 | `RESOLVER_PORT` | `53` | port of the resolver inside the container |
 | `OIDC_CLIENT_SECRET`, `OIDC_CLIENT_SECRET_FILE` | empty | replaces the client secret stored in the interface |
 | `PUBLIC_URL` | empty | public address, required for OpenID Connect |
-| `OPNSENSE_URL`, `OPNSENSE_API_KEY(_FILE)`, `OPNSENSE_API_SECRET(_FILE)` | empty | replace the values stored in the interface |
+| `OPNSENSE_URL`, `OPNSENSE_API_KEY(_FILE)`, `OPNSENSE_API_SECRET(_FILE)` | empty | replace the values stored in the interface; an address set here may be internal |
 | `AUTH_LOG_FILE` | empty | writes logins to a file that tools such as fail2ban can read |
 | `LISTEN_ADDRESS` | `:8080` | address of the web server |
 | `DATA_DIR` | `/data` | database and downloaded lists |
@@ -90,6 +90,14 @@ Lines in `AUTH_LOG_FILE` look like this:
 
 ```text
 2026-01-31T12:00:00Z auth_failed ip=192.0.2.20 user="name" reason=invalid_credentials
+```
+
+## Forgotten password
+
+If nobody can sign in any more, this command sets a new random password for the emergency administrator and ends the sessions of the account. Another local account can be named at the end.
+
+```sh
+docker exec unbound-dns-manager unbound-dns-manager reset-password
 ```
 
 ## Update and backup

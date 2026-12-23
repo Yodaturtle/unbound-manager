@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"log/slog"
@@ -290,7 +291,7 @@ func (s *Service) ChangePassword(ctx context.Context, actor store.Actor, current
 	if d := s.limit.attempt(keys); d > 0 {
 		return apperr.TooMany("login_throttled").With("seconds", int(d.Seconds())+1)
 	}
-	if ok, _ := checkPassword(current, u.hash); !ok {
+	if !checkPassword(current, u.hash) {
 		return apperr.Bad("password_wrong").On("current")
 	}
 	s.limit.success(keys)
@@ -302,6 +303,41 @@ func (s *Service) ChangePassword(ctx context.Context, actor store.Actor, current
 		return err
 	}
 	return s.DB.Audit(ctx, actor, store.AreaUsers, "user.password", u.Username, true, nil)
+}
+
+// ResetPassword sets a random password for a local account and ends its
+// sessions. Without a name it selects the only emergency administrator.
+func (s *Service) ResetPassword(ctx context.Context, username string) (*User, string, error) {
+	where, args := `WHERE u.username = ?`, []any{username}
+	if username == "" {
+		where, args = `WHERE u.emergency = 1`, nil
+	}
+	list, err := s.find(ctx, where, args...)
+	switch {
+	case err != nil:
+		return nil, "", err
+	case len(list) == 0:
+		return nil, "", errors.New("account not found")
+	case len(list) > 1:
+		return nil, "", errors.New("several emergency administrators exist, please name one")
+	case list[0].External:
+		return nil, "", errors.New("the password of this account belongs to the identity provider")
+	}
+	u, password := list[0], rand.Text()
+	hash, err := hashPassword(password)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE users SET password_hash = ? WHERE id = ?`, hash, u.ID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`DELETE FROM sessions WHERE user_id = ?`, u.ID)
+		return err
+	}); err != nil {
+		return nil, "", err
+	}
+	return u, password, s.DB.Audit(ctx, store.Actor{Username: "system"}, store.AreaUsers, "user.password", u.Username, true, nil)
 }
 
 func (s *Service) SetLanguage(ctx context.Context, id int64, lang string) error {
@@ -342,7 +378,7 @@ func (s *Service) Login(ctx context.Context, username, password, ip string) (*Us
 	if u != nil && u.hash != "" {
 		hash = u.hash
 	}
-	ok, outdated := checkPassword(password, hash)
+	ok := checkPassword(password, hash)
 	reason := ""
 	switch {
 	case u == nil || !ok || u.hash == "" || u.External:
@@ -355,11 +391,6 @@ func (s *Service) Login(ctx context.Context, username, password, ip string) (*Us
 		return nil, apperr.Unauth("invalid_credentials")
 	}
 	s.limit.success(keys)
-	if outdated {
-		if h, err := argonAny(password); err == nil {
-			_, _ = s.DB.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, h, u.ID)
-		}
-	}
 	if _, err := s.DB.ExecContext(ctx, `UPDATE users SET last_login_at = ? WHERE id = ?`, store.Now(), u.ID); err != nil {
 		return nil, err
 	}

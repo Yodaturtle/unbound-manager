@@ -3,14 +3,9 @@
 package auth
 
 import (
-	"crypto/subtle"
-	"encoding/base64"
-	"strconv"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/alexedwards/argon2id"
-	"golang.org/x/crypto/scrypt"
 
 	"unbound-dns-manager/internal/apperr"
 )
@@ -32,36 +27,12 @@ func hashPassword(password string) (string, error) {
 	return argon2id.CreateHash(password, hashParams)
 }
 
-// checkPassword verifies a password. Hashes of earlier versions are accepted
-// and reported as outdated.
-func checkPassword(password, hash string) (ok, outdated bool) {
+func checkPassword(password, hash string) bool {
 	if len(password) > 1024 {
-		return false, false
+		return false
 	}
 	hashing <- struct{}{}
 	defer func() { <-hashing }()
-	if rest, found := strings.CutPrefix(hash, "scrypt$"); found {
-		return checkScrypt(password, strings.Split(rest, "$")), true
-	}
 	ok, err := argon2id.ComparePasswordAndHash(password, hash)
-	return ok && err == nil, false
-}
-
-// argonAny hashes an existing password regardless of the current length rule.
-func argonAny(password string) (string, error) { return argon2id.CreateHash(password, hashParams) }
-
-func checkScrypt(password string, parts []string) bool {
-	if len(parts) != 5 {
-		return false
-	}
-	n, err1 := strconv.Atoi(parts[0])
-	r, err2 := strconv.Atoi(parts[1])
-	p, err3 := strconv.Atoi(parts[2])
-	salt, err4 := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[3], "="))
-	want, err5 := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[4], "="))
-	if err1 != nil || err2 != nil || err3 != nil || err4 != nil || err5 != nil || n > 1<<17 || r > 16 || p > 4 || len(want) < 16 {
-		return false
-	}
-	got, err := scrypt.Key([]byte(password), salt, n, r, p, len(want))
-	return err == nil && subtle.ConstantTimeCompare(got, want) == 1
+	return ok && err == nil
 }

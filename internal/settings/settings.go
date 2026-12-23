@@ -32,6 +32,7 @@ const (
 	OPNsenseKey     = "opnsense.api_key"
 	OPNsenseSecret  = "opnsense.api_secret" // #nosec G101 -- name of a setting
 	OPNsenseTimeout = "opnsense.timeout_seconds"
+	OPNsensePrivate = "opnsense.private_target"
 	OPNsenseCheck   = "opnsense.last_check"
 	OPNsenseApply   = "opnsense.apply_pending"
 
@@ -47,8 +48,6 @@ const (
 	RetainLogins  = "retention.logins_days"
 	RetainStats   = "retention.stats_days"
 	RetainLog     = "retention.resolver_log_days"
-
-	LegacyImported = "legacy.imported"
 )
 
 type definition struct {
@@ -68,6 +67,7 @@ var definitions = map[string]definition{
 	OPNsenseKey:       {secret: true, env: "OPNSENSE_API_KEY"},
 	OPNsenseSecret:    {secret: true, env: "OPNSENSE_API_SECRET"},
 	OPNsenseTimeout:   {fallback: "10"},
+	OPNsensePrivate:   {fallback: "false"},
 	OPNsenseCheck:     {},
 	OPNsenseApply:     {},
 	ResolverOptions:   {fallback: "{}"},
@@ -80,7 +80,6 @@ var definitions = map[string]definition{
 	RetainLogins:      {fallback: "90"},
 	RetainStats:       {fallback: "90"},
 	RetainLog:         {fallback: "90"},
-	LegacyImported:    {},
 }
 
 type Store struct {

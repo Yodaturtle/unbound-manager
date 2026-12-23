@@ -20,6 +20,7 @@ import (
 
 	"unbound-dns-manager/internal/apperr"
 	"unbound-dns-manager/internal/config"
+	"unbound-dns-manager/internal/netguard"
 	"unbound-dns-manager/internal/settings"
 	"unbound-dns-manager/internal/store"
 )
@@ -41,6 +42,7 @@ type Provider struct {
 	Realm         string `json:"realm"`
 	Tenant        string `json:"tenant"`
 	IssuerURL     string `json:"issuerUrl"`
+	Private       bool   `json:"private"`
 	ClientID      string `json:"clientId"`
 	SecretExpires string `json:"secretExpires"`
 	Redirect      bool   `json:"redirect"`
@@ -336,12 +338,27 @@ func (c *cachedProvider) clear() {
 	c.provider = nil
 }
 
-func (s *Service) httpClient(ctx context.Context) (*http.Client, error) {
-	t := s.Policy.Transport()
+func (s *Service) httpClient(ctx context.Context, p *Provider) (*http.Client, error) {
+	policy := s.Policy
+	if p.Private && p.Profile != ProfileEntra {
+		policy = policy.WithHost(s.issuer(p))
+	}
+	t := policy.Transport()
 	if err := s.Trust.Protect(ctx, t); err != nil {
 		return nil, err
 	}
 	return &http.Client{Transport: t, Timeout: 15 * time.Second}, nil
+}
+
+// unreachable maps a failed request to the provider.
+func unreachable(err error) error {
+	switch {
+	case errors.Is(err, netguard.ErrPrivate):
+		return apperr.Unavailable("target_private").Wrap(err)
+	case errors.Is(err, netguard.ErrBlocked):
+		return apperr.Unavailable("target_blocked").Wrap(err)
+	}
+	return apperr.Unavailable("provider_unreachable").Wrap(err)
 }
 
 // connect returns the discovered provider and a context with its HTTP client.
@@ -355,7 +372,7 @@ func (s *Service) connect(ctx context.Context, p *Provider) (context.Context, *o
 	if s.oidc.provider != nil && s.oidc.issuer == issuer && time.Since(s.oidc.loaded) < time.Hour {
 		return oidc.ClientContext(ctx, s.oidc.client), s.oidc.provider, nil
 	}
-	client, err := s.httpClient(ctx)
+	client, err := s.httpClient(ctx, p)
 	if err != nil {
 		return ctx, nil, err
 	}
@@ -367,7 +384,7 @@ func (s *Service) connect(ctx context.Context, p *Provider) (context.Context, *o
 		if errors.As(err, &mismatch) {
 			return ctx, nil, apperr.Unavailable("issuer_mismatch").Wrap(err)
 		}
-		return ctx, nil, apperr.Unavailable("provider_unreachable").Wrap(err)
+		return ctx, nil, unreachable(err)
 	}
 	s.oidc.provider, s.oidc.client, s.oidc.issuer, s.oidc.loaded = op, client, issuer, time.Now()
 	return ctx, op, nil
@@ -457,7 +474,7 @@ func (s *Service) checkClient(ctx context.Context, p *Provider, op *oidc.Provide
 		}
 	}
 	if err != nil {
-		return apperr.Unavailable("provider_unreachable").Wrap(err)
+		return unreachable(err)
 	}
 	return nil
 }

@@ -5,6 +5,7 @@
   import Upload from "@lucide/svelte/icons/upload";
   import ActionBar from "../components/ActionBar.svelte";
   import Badge from "../components/Badge.svelte";
+  import CheckBox from "../components/Check.svelte";
   import Field from "../components/Field.svelte";
   import Note from "../components/Note.svelte";
   import Secret from "../components/Secret.svelte";
@@ -22,12 +23,13 @@
   interface View {
     active: string;
     certificates: Certificate[] | null;
-    opnsense: { url: string; urlEnv: boolean; keyStored: boolean; keyEnv: boolean; secretStored: boolean; secretEnv: boolean; timeout: number; configured: boolean; check: Check | null };
+    opnsense: { url: string; urlEnv: boolean; keyStored: boolean; keyEnv: boolean; secretStored: boolean; secretEnv: boolean; timeout: number; private: boolean; configured: boolean; check: Check | null };
     resolver: { available: boolean; state: ResolverState; check: Check | null };
   }
   let v = $state<View | null>(null);
   let url = $state("");
   let timeout = $state(10);
+  let internal = $state(false);
   let key = $state("");
   let secret = $state("");
   let steps = $state<Record<string, StepView[]>>({});
@@ -37,16 +39,16 @@
   let removing = $state<string[]>([]);
   let file = $state<HTMLInputElement>();
   const form = new Form(["url", "timeout"]);
-  let dirty = $derived(!!v && (url !== v.opnsense.url || Number(timeout) !== v.opnsense.timeout || !!key || !!secret));
+  let dirty = $derived(!!v && (url !== v.opnsense.url || Number(timeout) !== v.opnsense.timeout || internal !== v.opnsense.private || !!key || !!secret));
 
   async function load() {
     v = await api.get<View>("/settings/connection");
-    url = v.opnsense.url; timeout = v.opnsense.timeout; key = ""; secret = "";
+    url = v.opnsense.url; timeout = v.opnsense.timeout; internal = v.opnsense.private; key = ""; secret = "";
   }
   $effect(() => { load().catch((e) => toasts.error(e)); });
 
   async function save() {
-    if (await form.run(() => api.put("/settings/connection", { url: url.trim(), key, secret, timeout: Number(timeout) }))) {
+    if (await form.run(() => api.put("/settings/connection", { url: url.trim(), key, secret, timeout: Number(timeout), private: internal }))) {
       toasts.add(t("common.saved"));
       steps = {};
       await load();
@@ -117,6 +119,7 @@
         {#if form.general}<Note tone="bad">{form.general}</Note>{/if}
         <ActionBar actions={[...buttons("opnsense", v.opnsense.configured).map((a) => ({ ...a, primary: a.primary && !dirty })), { id: "save", label: t("common.save"), primary: dirty, disabled: !dirty || form.busy, run: save }]} />
         <Field label={t("connection.url")} error={form.errors.url}>{#snippet children(id)}<input {id} class="input" bind:value={url} disabled={v!.opnsense.urlEnv} placeholder="https://firewall.example.com" autocomplete="off" spellcheck="false" />{/snippet}</Field>
+        <CheckBox label={t("connection.private")} bind:checked={internal} disabled={v.opnsense.urlEnv} />
         <div class="cols">
           <Field label={t("connection.key")}>{#snippet children(id)}<Secret {id} bind:value={key} stored={v!.opnsense.keyStored} env={v!.opnsense.keyEnv} />{/snippet}</Field>
           <Field label={t("connection.secret")}>{#snippet children(id)}<Secret {id} bind:value={secret} stored={v!.opnsense.secretStored} env={v!.opnsense.secretEnv} />{/snippet}</Field>

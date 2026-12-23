@@ -111,6 +111,9 @@ func download(ctx context.Context, dataDir, version string, policy netguard.Poli
 	}
 	res, err := client.Do(req)
 	if err != nil {
+		if errors.Is(err, netguard.ErrPrivate) {
+			return apperr.Unavailable("target_private").Wrap(err)
+		}
 		if errors.Is(err, netguard.ErrBlocked) {
 			return apperr.Unavailable("target_blocked").Wrap(err)
 		}

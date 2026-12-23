@@ -632,6 +632,7 @@
   "connection": {
     "backend": "DNS-Dienst",
     "url": "Adresse der Firewall",
+    "private": "Interne Adresse zulassen",
     "key": "API-Schlüssel",
     "secret": "API-Secret",
     "timeout": "Zeitlimit",
@@ -962,9 +963,6 @@
       "link": "Benutzer verknüpft",
       "password": "Passwort geändert"
     },
-    "legacy": {
-      "import": "Vorversion übernommen"
-    },
     "login": {
       "success": "Erfolgreich",
       "failed": "Abgewiesen"
@@ -1056,7 +1054,8 @@
     "resolver_error": "Fehler des eigenen Resolvers: {message}",
     "dns_no_answer": "Keine Antwort von {server}",
     "dns_unexpected": "Unerwartete Antwort: {rcode}",
-    "target_blocked": "Quellen im lokalen Netz sind nicht zugelassen.",
+    "target_blocked": "Diese Adresse ist nicht zulässig.",
+    "target_private": "Die Adresse liegt im internen Netz und ist nicht zugelassen.",
     "list_unreachable": "Die Liste ist nicht erreichbar.",
     "list_status": "Der Server der Liste meldet einen Fehler.",
     "list_too_large": "Die Liste ist zu groß.",
@@ -1255,7 +1254,6 @@
     },
     "text": {
       "firewall": "Angebundene Firewall",
-      "previous_version": "Daten einer Vorversion",
       "setup": "Ersteinrichtung",
       "login_input": "Eingabe bei der Anmeldung",
       "devices": "Geräte im Netz",

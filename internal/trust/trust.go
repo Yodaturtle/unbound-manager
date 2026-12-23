@@ -201,6 +201,9 @@ func (s *Store) Fetch(ctx context.Context, rawURL string, policy netguard.Policy
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	conn, err := policy.Transport().DialContext(ctx, "tcp", host)
+	if errors.Is(err, netguard.ErrPrivate) {
+		return nil, Certificate{}, apperr.Unavailable("target_private").Wrap(err)
+	}
 	if err != nil {
 		return nil, Certificate{}, apperr.Unavailable("server_unreachable").With("host", host).Wrap(err)
 	}

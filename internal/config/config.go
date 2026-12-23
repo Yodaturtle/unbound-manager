@@ -17,7 +17,6 @@ type Config struct {
 	LogLevel       string
 	TrustedProxies []netip.Prefix
 	AuthLogFile    string
-	LegacyDataDir  string
 	Resolver       Resolver
 }
 
@@ -73,7 +72,6 @@ func Load() (*Config, error) {
 		DataDir:       env("DATA_DIR", "/data"),
 		LogLevel:      strings.ToLower(env("LOG_LEVEL", "info")),
 		AuthLogFile:   env("AUTH_LOG_FILE", ""),
-		LegacyDataDir: env("LEGACY_DATA_DIR", ""),
 	}
 	var err error
 	if c.TrustedProxies, err = ParsePrefixes(env("TRUSTED_PROXIES", "")); err != nil {

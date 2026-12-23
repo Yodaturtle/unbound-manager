@@ -66,6 +66,12 @@ func (b *Backend) Configured() bool {
 	return b.settings.Get(settings.OPNsenseURL) != "" && b.settings.Get(settings.OPNsenseKey) != "" && b.settings.Get(settings.OPNsenseSecret) != ""
 }
 
+// PrivateAllowed reports whether the firewall may have a private address. An
+// address from the environment was chosen by the operator.
+func (b *Backend) PrivateAllowed() bool {
+	return b.settings.FromEnv(settings.OPNsenseURL) || b.settings.Get(settings.OPNsensePrivate) == "true"
+}
+
 // Reset drops the cached connection after settings or certificates changed.
 func (b *Backend) Reset() {
 	b.mu.Lock()
@@ -83,7 +89,11 @@ func (b *Backend) Client(ctx context.Context) (*Client, error) {
 	if !b.Configured() {
 		return nil, apperr.Conflict("opnsense_not_configured")
 	}
-	transport := b.policy.Transport()
+	policy := b.policy
+	if b.PrivateAllowed() {
+		policy = policy.WithHost(b.settings.Get(settings.OPNsenseURL))
+	}
+	transport := policy.Transport()
 	if err := b.trust.Protect(ctx, transport); err != nil {
 		return nil, err
 	}

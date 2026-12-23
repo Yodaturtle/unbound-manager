@@ -1,7 +1,7 @@
 import type { ErrorBody } from "./types";
 
 export interface Provider {
-  profile: string; displayName: string; serverUrl: string; realm: string; tenant: string; issuerUrl: string; clientId: string; secretExpires: string;
+  profile: string; displayName: string; serverUrl: string; realm: string; tenant: string; issuerUrl: string; private: boolean; clientId: string; secretExpires: string;
   redirect: boolean; logoutAlso: boolean; autoCreate: boolean; linkByEmail: boolean; deleteOrphans: boolean; orphanDays: number;
   directory: boolean; autoSync: boolean; syncMinutes: number; scopes: string; claimGroups: string; claimUsername: string; claimName: string; claimEmail: string; skewSeconds: number;
 }
