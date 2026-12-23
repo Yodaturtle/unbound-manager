@@ -5,7 +5,6 @@ package opnsense
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
@@ -30,11 +29,9 @@ type Client struct {
 	userAgent   string
 }
 
-func NewClient(base, key, secret string, timeout time.Duration, tlsConfig *tls.Config, policy netguard.Policy, userAgent string) *Client {
-	t := policy.Transport()
-	t.TLSClientConfig = tlsConfig
+func NewClient(base, key, secret string, timeout time.Duration, transport http.RoundTripper, userAgent string) *Client {
 	return &Client{base: base, key: key, secret: secret, userAgent: userAgent, http: &http.Client{
-		Transport: t, Timeout: timeout,
+		Transport: transport, Timeout: timeout,
 		// The API never redirects. Following one could send credentials elsewhere.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}

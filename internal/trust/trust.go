@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"net"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -101,17 +102,20 @@ func (s *Store) Delete(ctx context.Context, fingerprint string) error {
 	return nil
 }
 
-// TLSConfig returns a configuration that always verifies the server. A
+const handshakeTimeout = 10 * time.Second
+
+// Protect makes a transport verify every server. The certificate has to be
+// issued for the requested name or address by a trusted authority. A
 // certificate that was confirmed individually is accepted by its fingerprint,
-// which is stricter than a name check and covers self-signed certificates.
-func (s *Store) TLSConfig(ctx context.Context) (*tls.Config, error) {
+// which also covers self-signed certificates.
+func (s *Store) Protect(ctx context.Context, t *http.Transport) error {
 	pems, err := store.Query(ctx, s.DB, func(r *sql.Rows) (string, error) {
 		var p string
 		err := r.Scan(&p)
 		return p, err
 	}, `SELECT pem FROM trusted_certificates`)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	roots, err := x509.SystemCertPool()
 	if err != nil {
@@ -130,29 +134,57 @@ func (s *Store) TLSConfig(ctx context.Context) (*tls.Config, error) {
 		roots.AddCert(c)
 		pinned[Fingerprint(c)] = true
 	}
-	return &tls.Config{
-		MinVersion: tls.VersionTLS12,
-		// Verification happens completely in VerifyConnection.
-		InsecureSkipVerify: true, // #nosec G402 -- see VerifyConnection
-		VerifyConnection: func(cs tls.ConnectionState) error {
-			if len(cs.PeerCertificates) == 0 {
-				return errors.New("server sent no certificate")
-			}
-			leaf := cs.PeerCertificates[0]
-			if pinned[Fingerprint(leaf)] {
-				if now := time.Now(); now.After(leaf.NotAfter) || now.Before(leaf.NotBefore) {
-					return x509.CertificateInvalidError{Cert: leaf, Reason: x509.Expired}
-				}
-				return nil
-			}
-			opts := x509.VerifyOptions{Roots: roots, DNSName: cs.ServerName, Intermediates: x509.NewCertPool()}
-			for _, c := range cs.PeerCertificates[1:] {
-				opts.Intermediates.AddCert(c)
-			}
-			_, err := leaf.Verify(opts)
-			return err
-		},
-	}, nil
+	dial := t.DialContext
+	t.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(ctx, handshakeTimeout)
+		defer cancel()
+		conn := tls.Client(raw, &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			ServerName: host,
+			// The standard check knows no confirmed certificates. VerifyConnection
+			// replaces it completely and runs for every connection.
+			InsecureSkipVerify: true, // #nosec G402 -- see VerifyConnection
+			VerifyConnection:   func(cs tls.ConnectionState) error { return verify(cs.PeerCertificates, host, roots, pinned) },
+		})
+		if err := conn.HandshakeContext(ctx); err != nil {
+			_ = raw.Close()
+			return nil, err
+		}
+		return conn, nil
+	}
+	return nil
+}
+
+// verify checks a certificate chain. The host is passed explicitly, because the
+// connection state contains no name if the server is addressed by IP.
+func verify(chain []*x509.Certificate, host string, roots *x509.CertPool, pinned map[string]bool) error {
+	if len(chain) == 0 {
+		return errors.New("server sent no certificate")
+	}
+	if host == "" {
+		return errors.New("server name is missing")
+	}
+	leaf := chain[0]
+	if pinned[Fingerprint(leaf)] {
+		if now := time.Now(); now.After(leaf.NotAfter) || now.Before(leaf.NotBefore) {
+			return x509.CertificateInvalidError{Cert: leaf, Reason: x509.Expired}
+		}
+		return nil
+	}
+	opts := x509.VerifyOptions{Roots: roots, DNSName: host, Intermediates: x509.NewCertPool()}
+	for _, c := range chain[1:] {
+		opts.Intermediates.AddCert(c)
+	}
+	_, err := leaf.Verify(opts)
+	return err
 }
 
 // Fetch returns the certificate a server presents, so that an administrator

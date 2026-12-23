@@ -287,13 +287,13 @@ func (s *Service) ChangePassword(ctx context.Context, actor store.Actor, current
 		return apperr.Conflict("user_external")
 	}
 	keys := throttleKeys(strings.ToLower(u.Username), actor.ClientIP)
-	if d := s.limit.wait(keys); d > 0 {
+	if d := s.limit.attempt(keys); d > 0 {
 		return apperr.TooMany("login_throttled").With("seconds", int(d.Seconds())+1)
 	}
 	if ok, _ := checkPassword(current, u.hash); !ok {
-		s.limit.fail(keys)
 		return apperr.Bad("password_wrong").On("current")
 	}
+	s.limit.success(keys)
 	hash, err := hashPassword(next)
 	if err != nil {
 		return err
@@ -329,7 +329,7 @@ func (s *Service) Login(ctx context.Context, username, password, ip string) (*Us
 	}
 	actor := store.Actor{Username: strings.ToValidUTF8(username, "_"), ClientIP: ip}
 	keys := throttleKeys(strings.ToLower(username), ip)
-	if d := s.limit.wait(keys); d > 0 {
+	if d := s.limit.attempt(keys); d > 0 {
 		s.record(ctx, actor, false, "rate_limited")
 		return nil, apperr.TooMany("login_throttled").With("seconds", int(d.Seconds())+1)
 	}
@@ -351,11 +351,10 @@ func (s *Service) Login(ctx context.Context, username, password, ip string) (*Us
 		reason = "account_disabled"
 	}
 	if reason != "" {
-		s.limit.fail(keys)
 		s.record(ctx, actor, false, reason)
 		return nil, apperr.Unauth("invalid_credentials")
 	}
-	s.limit.success(strings.ToLower(username))
+	s.limit.success(keys)
 	if outdated {
 		if h, err := argonAny(password); err == nil {
 			_, _ = s.DB.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, h, u.ID)

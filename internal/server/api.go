@@ -64,7 +64,11 @@ func (s *Server) routes(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		return nil, s.Auth.ChangePassword(r.Context(), s.actor(r), in.Current, in.Password)
+		actor := s.actor(r)
+		if err := s.Auth.ChangePassword(r.Context(), actor, in.Current, in.Password); err != nil {
+			return nil, err
+		}
+		return nil, s.Auth.RenewSessions(r.Context(), actor.UserID)
 	})
 
 	// DNS data.
@@ -872,6 +876,9 @@ func (s *Server) userRoutes(get, post registrar) {
 				return nil, apperr.Conflict("change_own_access")
 			}
 			err = s.Auth.UpdateUser(r.Context(), s.actor(r), u, in.Password)
+			if err == nil && in.ID == currentUser(r).ID && in.Password != "" {
+				err = s.Auth.RenewSessions(r.Context(), in.ID)
+			}
 		}
 		if err != nil {
 			return nil, err

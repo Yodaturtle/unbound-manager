@@ -2,6 +2,7 @@ package auth
 
 import (
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 )
@@ -36,23 +37,22 @@ func throttleKeys(username, ip string) []string {
 	return []string{"account:" + username, "address:" + ip}
 }
 
-// wait returns the remaining delay.
-func (t *throttle) wait(keys []string) time.Duration {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	var d time.Duration
-	for _, k := range keys {
-		if a := t.seen[k]; a != nil {
-			d = max(d, time.Until(a.until))
-		}
-	}
-	return d
-}
-
-func (t *throttle) fail(keys []string) {
+// attempt returns the remaining delay, or registers an attempt. Attempts count
+// as failures until success is called, so parallel requests cannot exceed the
+// limit while passwords are still being checked.
+func (t *throttle) attempt(keys []string) time.Duration {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := time.Now()
+	var d time.Duration
+	for _, k := range keys {
+		if a := t.seen[k]; a != nil {
+			d = max(d, a.until.Sub(now))
+		}
+	}
+	if d > 0 {
+		return d
+	}
 	for k, a := range t.seen {
 		if now.Sub(a.last) > forgetAfter {
 			delete(t.seen, k)
@@ -70,12 +70,23 @@ func (t *throttle) fail(keys []string) {
 			a.until = now.Add(min(maxWait, time.Duration(1<<min(over+2, 10))*time.Second))
 		}
 	}
+	return 0
 }
 
-// success clears the account. The address keeps its counter, because one valid
-// login must not open the way for attempts on other accounts.
-func (t *throttle) success(username string) {
+// success clears the account. The address only gets this attempt back, because
+// one valid login must not open the way for attempts on other accounts.
+func (t *throttle) success(keys []string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	delete(t.seen, "account:"+username)
+	for _, k := range keys {
+		a := t.seen[k]
+		if a == nil {
+			continue
+		}
+		if a.count--; a.count <= 0 || strings.HasPrefix(k, "account:") {
+			delete(t.seen, k)
+			continue
+		}
+		a.until = time.Time{}
+	}
 }

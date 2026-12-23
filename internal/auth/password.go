@@ -19,6 +19,9 @@ const minPassword = 12
 
 var hashParams = &argon2id.Params{Memory: 19 * 1024, Iterations: 2, Parallelism: 1, SaltLength: 16, KeyLength: 32}
 
+// hashing limits parallel calculations, each of which needs a lot of memory.
+var hashing = make(chan struct{}, 4)
+
 // dummyHash keeps the response time equal for unknown accounts.
 var dummyHash, _ = argon2id.CreateHash("unknown account", hashParams)
 
@@ -35,6 +38,8 @@ func checkPassword(password, hash string) (ok, outdated bool) {
 	if len(password) > 1024 {
 		return false, false
 	}
+	hashing <- struct{}{}
+	defer func() { <-hashing }()
 	if rest, found := strings.CutPrefix(hash, "scrypt$"); found {
 		return checkScrypt(password, strings.Split(rest, "$")), true
 	}

@@ -29,6 +29,22 @@ const (
 // ended by account or by a logout request of the identity provider.
 type sessionStore struct{ db *store.DB }
 
+// loadedToken remembers which stored session a request has started with.
+type loadedToken struct{ token string }
+
+type loadedKey struct{}
+
+// FindCtx reads a session and notes it for CommitCtx.
+func (s *sessionStore) FindCtx(ctx context.Context, token string) ([]byte, bool, error) {
+	data, found, err := s.Find(token)
+	if l, ok := ctx.Value(loadedKey{}).(*loadedToken); ok && found && err == nil {
+		l.token = token
+	}
+	return data, found, err
+}
+
+func (s *sessionStore) DeleteCtx(_ context.Context, token string) error { return s.Delete(token) }
+
 func (s *sessionStore) Find(token string) ([]byte, bool, error) {
 	var data []byte
 	err := s.db.QueryRow(`SELECT data FROM sessions WHERE token = ? AND expires_at > ?`, token, store.Now()).Scan(&data)
@@ -38,7 +54,18 @@ func (s *sessionStore) Find(token string) ([]byte, bool, error) {
 	return data, err == nil, err
 }
 
+// CommitCtx writes a session. A session that existed at the start of the request
+// is only updated: if it has been ended in the meantime, it stays ended.
+func (s *sessionStore) CommitCtx(ctx context.Context, token string, data []byte, expiry time.Time) error {
+	l, ok := ctx.Value(loadedKey{}).(*loadedToken)
+	return s.write(token, data, expiry, ok && l.token == token)
+}
+
 func (s *sessionStore) Commit(token string, data []byte, expiry time.Time) error {
+	return s.write(token, data, expiry, false)
+}
+
+func (s *sessionStore) write(token string, data []byte, expiry time.Time, existing bool) error {
 	_, values, err := scs.GobCodec{}.Decode(data)
 	if err != nil {
 		return err
@@ -53,6 +80,11 @@ func (s *sessionStore) Commit(token string, data []byte, expiry time.Time) error
 	}
 	if v, ok := values[keySID].(string); ok {
 		sid = v
+	}
+	if existing {
+		_, err = s.db.Exec(`UPDATE sessions SET data = ?, expires_at = ?, user_id = ?, provider_id = ?, provider_session = ? WHERE token = ?`,
+			data, store.Time(expiry), user, provider, sid, token)
+		return err
 	}
 	_, err = s.db.Exec(`INSERT INTO sessions (token, data, expires_at, user_id, provider_id, provider_session) VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT (token) DO UPDATE SET data = excluded.data, expires_at = excluded.expires_at, user_id = excluded.user_id,
@@ -107,6 +139,7 @@ func (x *Sessions) Middleware(isHTTPS func(*http.Request) bool, next http.Handle
 	}
 	secure, plain := wrap(x.secure), wrap(x.plain)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = r.WithContext(context.WithValue(r.Context(), loadedKey{}, &loadedToken{}))
 		if isHTTPS(r) {
 			secure.ServeHTTP(w, r)
 		} else {
@@ -131,6 +164,15 @@ func (s *Service) SignIn(ctx context.Context, u *User) error {
 	}
 	m.Put(ctx, keyUser, u.ID)
 	return nil
+}
+
+// RenewSessions ends all sessions of an account and continues the current one
+// with a new identifier. It follows a change of the own password.
+func (s *Service) RenewSessions(ctx context.Context, id int64) error {
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
+		return err
+	}
+	return s.SignIn(ctx, &User{ID: id})
 }
 
 // Current returns the account of the session, or nil.

@@ -19,6 +19,8 @@ Records can be transferred when the mode changes.
 - English and German, light and dark mode
 - Privacy report and adjustable retention periods
 
+The [wiki](https://github.com/Yodaturtle/unbound-manager/wiki) explains installation and use with screenshots.
+
 ## Requirements
 
 - Docker with the Compose plugin, on amd64 or arm64
@@ -28,27 +30,33 @@ Records can be transferred when the mode changes.
 
 ## Installation
 
-1. Get the source code and open its directory.
-2. Copy the example for your mode:
+The image `ghcr.io/yodaturtle/unbound-manager` is published for amd64 and arm64 and rebuilt every week with the current base packages.
+
+1. Create a directory and download the example for your mode as `compose.yml`:
 
    ```sh
-   cp compose.resolver.example.yml compose.yml   # own resolver, firewall optional
-   cp compose.opnsense.example.yml compose.yml   # only a firewall
+   mkdir unbound-manager && cd unbound-manager
+   # own resolver, firewall optional
+   curl -fsSL -o compose.yml https://raw.githubusercontent.com/Yodaturtle/unbound-manager/main/compose.resolver.example.yml
+   # or: only a firewall
+   curl -fsSL -o compose.yml https://raw.githubusercontent.com/Yodaturtle/unbound-manager/main/compose.opnsense.example.yml
    ```
 
-3. Create the key that encrypts stored secrets. Keep a copy; without it, stored API keys and client secrets are lost.
+2. Create the key that encrypts stored secrets. The container user (65532) has to be able to read it. Keep a copy; without it, stored API keys and client secrets are lost.
 
    ```sh
    openssl rand -hex 32 > encryption_key
    ```
 
-4. Adjust `compose.yml`: the address for port 53, the time zone and `TRUSTED_PROXIES`.
-5. Build and start:
+3. Adjust `compose.yml`: the address for port 53, the time zone and `TRUSTED_PROXIES`.
+4. Start:
 
    ```sh
-   docker compose build
+   docker compose pull
    docker compose up -d
    ```
+
+To build the image yourself, clone the repository, enable `build: .` in `compose.yml` and run `docker compose build` before the start.
 
 ## First steps
 
@@ -86,7 +94,12 @@ Lines in `AUTH_LOG_FILE` look like this:
 
 ## Update and backup
 
-Replace the source code, then build and start again. Before that, back up the volume `data` and the file `encryption_key`; stop the application for a consistent copy.
+Back up the volume `data` and the file `encryption_key` first; stop the application for a consistent copy. Then:
+
+```sh
+docker compose pull
+docker compose up -d
+```
 
 ## Development
 

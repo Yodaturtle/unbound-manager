@@ -10,10 +10,9 @@ x-logging: &logging
 services:
   unbound-dns-manager:
     container_name: unbound-dns-manager
-    image: unbound-dns-manager:local
-    build:
-      context: .
-      pull: true
+    image: ghcr.io/yodaturtle/unbound-manager:latest
+    # To build from source instead (inside the checked-out repository):
+    # build: .
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]

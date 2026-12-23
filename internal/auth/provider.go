@@ -337,12 +337,10 @@ func (c *cachedProvider) clear() {
 }
 
 func (s *Service) httpClient(ctx context.Context) (*http.Client, error) {
-	cfg, err := s.Trust.TLSConfig(ctx)
-	if err != nil {
+	t := s.Policy.Transport()
+	if err := s.Trust.Protect(ctx, t); err != nil {
 		return nil, err
 	}
-	t := s.Policy.Transport()
-	t.TLSClientConfig = cfg
 	return &http.Client{Transport: t, Timeout: 15 * time.Second}, nil
 }
 

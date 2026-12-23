@@ -83,12 +83,12 @@ func (b *Backend) Client(ctx context.Context) (*Client, error) {
 	if !b.Configured() {
 		return nil, apperr.Conflict("opnsense_not_configured")
 	}
-	cfg, err := b.trust.TLSConfig(ctx)
-	if err != nil {
+	transport := b.policy.Transport()
+	if err := b.trust.Protect(ctx, transport); err != nil {
 		return nil, err
 	}
 	timeout := time.Duration(b.settings.Int(settings.OPNsenseTimeout)) * time.Second
-	b.client = NewClient(b.settings.Get(settings.OPNsenseURL), b.settings.Get(settings.OPNsenseKey), b.settings.Get(settings.OPNsenseSecret), timeout, cfg, b.policy, b.userAgent)
+	b.client = NewClient(b.settings.Get(settings.OPNsenseURL), b.settings.Get(settings.OPNsenseKey), b.settings.Get(settings.OPNsenseSecret), timeout, transport, b.userAgent)
 	return b.client, nil
 }
 
